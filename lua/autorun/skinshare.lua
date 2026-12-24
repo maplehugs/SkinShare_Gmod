@@ -1,6 +1,6 @@
 -- SkinShare: un jugador elige uno de SUS addons de modelos y todos lo descargan y montan en partida.
 AddCSLuaFile()
-local VERSION = "0.14.0"
+local VERSION = "0.14.1"
 print("SkinShare v" .. VERSION)
 
 -- config del server (replicada: el cliente la lee para el menú y para filtrar lo que monta)
@@ -98,16 +98,22 @@ local function rejected(info, wsid)
 	if (tonumber(info.size) or 0) > CV.maxsize:GetInt() * 1048576 then return "whySize" end
 end
 
+-- cb(ok): también se llama cuando no se pudo, para que el cliente le avise al server y no lo espere 60 s
 local function mount(wsid, cb)
-	if wsid == "0" then return cb() end -- modelo del juego base, todos lo tienen
-	if listed(CV.addons, wsid) then return slog("blocked by server: " .. wsid) end
-	-- suscrito: el juego ya lo montó (y sus Required items), sin límite de tamaño ni descargas
-	if steamworks.IsSubscribed and steamworks.IsSubscribed(wsid) then return cb() end
-	local function main() download(wsid, function(ok) if ok then cb() end end) end
+	if wsid == "0" then return cb(true) end -- modelo del juego base, todos lo tienen
+	if listed(CV.addons, wsid) then slog("blocked by server: " .. wsid) return cb(false) end
+	-- suscrito y activado: el juego ya lo montó (y sus Required items), sin límite de tamaño ni descargas.
+	-- Suscrito pero desactivado (p. ej. por un preset de addons) no está montado: sigue abajo y se monta.
+	if steamworks.IsSubscribed and steamworks.IsSubscribed(wsid)
+		and (not steamworks.ShouldMountAddon or steamworks.ShouldMountAddon(wsid)) then return cb(true) end
+	local function main() download(wsid, cb) end
 	if not steamworks.FileInfo then return main() end
 	steamworks.FileInfo(wsid, function(info)
 		local why = rejected(info, wsid)
-		if why then return slog("not mounting " .. wsid .. ": " .. why .. " (" .. math.Round((tonumber(info and info.size) or 0) / 1048576) .. " MB)") end
+		if why then
+			slog("not mounting " .. wsid .. ": " .. why .. " (" .. math.Round((tonumber(info and info.size) or 0) / 1048576) .. " MB)")
+			return cb(false)
+		end
 		-- "Required items" del addon (p. ej. un Texture Pack aparte): se montan antes que el modelo,
 		-- con la lista de bloqueados y compartiendo el tamaño máximo. Solo un nivel.
 		local kids = info.children or {}
@@ -216,7 +222,8 @@ if SERVER then
 	hook.Add("PlayerSetHandsModel", "skinshare", function(ply, ent)
 		local s = active(ply)
 		if s and s.arms ~= "" and file.Exists(s.arms, "GAME") then
-			ent:SetModel(s.arms) ent:SetSkin(0) ent:SetBodyGroups("0000000")
+			-- skin y bodygroups como los registró el addon con AddValidHands (igual que el gamemode base)
+			ent:SetModel(s.arms) ent:SetSkin(s.armsMatch and ply:GetSkin() or s.armsSkin or 0) ent:SetBodyGroups(s.armsBody or "0000000")
 			return true
 		end
 	end)
@@ -286,14 +293,23 @@ if SERVER then
 		end
 		if not ply:IsAdmin() then ply.skinshareNext = CurTime() + CV.cooldown:GetFloat() end
 
-		local mdl, arms, skin, bg, flex = net.ReadString(), net.ReadString(), net.ReadUInt(8), net.ReadString(), net.ReadString()
+		local mdl, arms, armsSkin, armsBody, armsMatch = net.ReadString(), net.ReadString(), net.ReadUInt(8), net.ReadString(), net.ReadBool()
+		local skin, bg, flex = net.ReadUInt(8), net.ReadString(), net.ReadString()
 		local col, wcol = color(net.ReadVector()), color(net.ReadVector())
 		if not wsid:match("^%d+$") or not mdl:match(MDL) or mdl:find("..", 1, true) then return tell(ply, "server refused bad model path: " .. mdl) end
 		if arms ~= "" and (not arms:match(MDL) or arms:find("..", 1, true)) then arms = "" end
+		if #armsBody > 32 or not armsBody:match("^%d+$") then armsBody = "0000000" end
 		if #bg > 255 or not bg:match("^[%d ]*$") then return end
 		if #flex > 8192 or not flex:match("^[%d%.%- ]*$") then return end
+		-- un dedicado no puede bajar del Workshop (steamworks.DownloadUGC solo existe en cliente): solo sirven
+		-- los addons que el server ya tiene. Se avisa de una vez en lugar de dejar la skin a medias.
+		local canDownload = steamworks and steamworks.DownloadUGC
+		if game.IsDedicated() and not canDownload and not file.Exists(mdl, "GAME") then
+			return tell(ply, "server refused " .. wsid .. ": this dedicated server can't download addons, it needs this one installed (e.g. in its Workshop collection)")
+		end
 
-		local s = { wsid = wsid, mdl = mdl, arms = arms, skin = skin, bg = bg, flex = flex, col = col, wcol = wcol, waiting = {} }
+		local s = { wsid = wsid, mdl = mdl, arms = arms, armsSkin = armsSkin, armsBody = armsBody, armsMatch = armsMatch,
+			skin = skin, bg = bg, flex = flex, col = col, wcol = wcol, waiting = {} }
 		for _, p in ipairs(player.GetAll()) do s.waiting[p] = true end
 		skins[ply:SteamID64()] = s
 		send(ply, s)
@@ -301,7 +317,7 @@ if SERVER then
 		-- los que se unan después la descargan mientras conectan
 		if wsid ~= "0" then resource.AddWorkshop(wsid) end
 		-- listen server: el cliente del host monta el GMA y comparte filesystem con el server
-		if game.IsDedicated() and steamworks.DownloadUGC then mount(wsid, function() end) end
+		if game.IsDedicated() and canDownload then mount(wsid, function() end) end
 
 		-- se aplica cuando todos la montaron, o a los 60 s aunque alguien siga descargando
 		local name = "skinshare_" .. ply:SteamID64()
@@ -395,11 +411,16 @@ local function loadData()
 end
 local function saveData(d) file.Write(DATA, util.TableToJSON(d, true)) end
 
+local handsFor -- definida abajo
 local function choose(c)
 	net.Start("skinshare") net.WriteString(c.wsid)
 	if c.mdl then
-		net.WriteString(c.mdl) net.WriteString(c.arms or "") net.WriteUInt(c.skin, 8)
-		net.WriteString(c.bg) net.WriteString(c.flex) net.WriteVector(c.col) net.WriteVector(c.wcol)
+		-- las manos se buscan al compartir, no al guardar: los favoritos viejos también salen con las correctas
+		local h = handsFor(c.mdl, c.wsid)
+		net.WriteString(c.mdl) net.WriteString(h.model) net.WriteUInt(math.Clamp(tonumber(h.skin) or 0, 0, 255), 8)
+		net.WriteString(tostring(h.body or "")) net.WriteBool(h.matchBodySkin == true)
+		net.WriteUInt(c.skin, 8) net.WriteString(c.bg) net.WriteString(c.flex)
+		net.WriteVector(c.col) net.WriteVector(c.wcol)
 	end
 	net.SendToServer()
 	slog("chose " .. c.wsid .. (c.mdl and " " .. c.mdl or ""))
@@ -415,10 +436,13 @@ end)
 net.Receive("skinshare", function()
 	local ply, wsid, mdl = net.ReadEntity(), net.ReadString(), net.ReadString()
 	if wsid == "none" then return end
-	mount(wsid, function()
-		slog("ready " .. wsid .. " " .. mdl .. " for " .. (IsValid(ply) and "userid " .. ply:UserID() or "?"))
+	mount(wsid, function(ok)
+		slog((ok and "ready " or "can't mount ") .. wsid .. " " .. mdl .. " for " .. (IsValid(ply) and "userid " .. ply:UserID() or "?"))
+		-- se avisa aunque no se pudo montar: el server no espera 60 s a quien nunca la va a tener
 		net.Start("skinshare_ack") net.WriteEntity(ply) net.WriteString(mdl) net.SendToServer()
-		if IsValid(ply) then ply:SetModel(mdl) end
+		-- solo se refresca un modelo que el server YA puso (quedó en ERROR mientras se montaba). Ponerlo antes
+		-- hacía que los demás vieran la skin y el dueño no: a él la predicción le devuelve el modelo del server.
+		if ok and IsValid(ply) and (ply:GetModel() or ""):lower() == mdl:lower() then ply:SetModel(mdl) end
 	end)
 end)
 
@@ -436,26 +460,61 @@ local function addonFor(mdl)
 	return "0"
 end
 
--- brazos del viewmodel para skins cuyo Lua no corre aquí: <modelo>_arms.mdl o c_arms*.mdl de su mismo addon
-local function armsFor(mdl, wsid)
-	-- registrado por el Lua del addon (solo corrió en este cliente, el server no lo conoce): sus manos
-	for name, v in pairs(player_manager.AllValidModels()) do
-		if v:lower() == mdl then
-			local info = player_manager.TranslatePlayerHands(name)
-			if info and info.model and info.model ~= "models/weapons/c_arms_citizen.mdl" then return info.model:lower() end
-			break
-		end
+-- En server ajeno el Lua de TUS addons no corre, pero sus archivos sí están montados: de ahí se leen los
+-- AddValidModel / AddValidHands (los que traen los textos escritos tal cual, casi todos) para saber el
+-- nombre, la categoría y las manos de cada modelo. Devuelve models[nombre] = {mdl, title, category} y hands[nombre].
+local STR = "%s*[\"']([^\"']+)[\"']%s*"
+local function parseLua(src, models, hands)
+	src = src:gsub("%-%-[^\n]*", "") -- sin comentarios de línea
+	local function path(m) return (m:lower():gsub("\\+", "/")) end
+	for name, mdl, rest in src:gmatch("AddValidModel%s*%(" .. STR .. "," .. STR .. "([^\n]*)") do
+		local title, more = rest:match("^," .. STR .. "(.*)")
+		models[name] = { mdl = path(mdl), title = title or name, category = more and more:match("^," .. STR) }
 	end
+	for name, arms, rest in src:gmatch("AddValidHands%s*%(" .. STR .. "," .. STR .. "([^\n]*)") do
+		local skin, body, match = rest:match("^,%s*(%d+)%s*,?%s*[\"']?(%d*)[\"']?%s*,?%s*(%a*)")
+		hands[name] = { model = path(arms), skin = tonumber(skin) or 0, body = body and body ~= "" and body or "0000000", matchBodySkin = match == "true" }
+	end
+end
+
+local luaCache -- [mdl] = { title, category, hands }
+local function luaModels(fresh)
+	if luaCache and not fresh then return luaCache end
+	local models, hands = {}, {}
+	-- ponytail: lee todos los lua/autorun/*.lua montados una vez por sesión (y al reescanear); si con cientos
+	-- de addons se siente el tirón, leer solo los del addon del modelo (file.Find con a.title)
+	for _, f in ipairs(file.Find("lua/autorun/*.lua", "GAME") or {}) do
+		local src = file.Read("lua/autorun/" .. f, "GAME")
+		if src and src:find("AddValidModel", 1, true) then parseLua(src, models, hands) end
+	end
+	luaCache = {}
+	for name, m in pairs(models) do luaCache[m.mdl] = { title = m.title, category = m.category, hands = hands[name] } end
+	return luaCache
+end
+
+-- manos del viewmodel de una skin: { model, skin, body, matchBodySkin }; model "" = las del gamemode
+local CITIZEN = "models/weapons/c_arms_citizen.mdl"
+function handsFor(mdl, wsid)
+	-- 1) registradas: el Lua del addon corrió aquí (eres el host, o el server también lo tiene)
+	local h = player_manager.TranslatePlayerHands(player_manager.TranslateToPlayerModelName(mdl))
+	if tostring(h.model):lower() ~= CITIZEN then return h end
+	-- 2) leídas del Lua del addon
+	h = luaModels()[mdl]
+	if h and h.hands and file.Exists(h.hands.model, "GAME") then return h.hands end
+	-- 3) adivinadas por nombre: <modelo>_arms.mdl o c_arms*.mdl de su mismo addon
 	local arms = string.StripExtension(mdl) .. "_arms.mdl"
-	if file.Exists(arms, "GAME") then return arms end
-	for _, a in ipairs(engine.GetAddons()) do
-		if tostring(a.wsid) == wsid then
-			local dir = string.GetPathFromFilename(mdl)
-			local found = file.Find(dir .. "c_arms*.mdl", a.title)
-			return found and found[1] and (dir .. found[1]):lower() or ""
+	if not file.Exists(arms, "GAME") then
+		arms = ""
+		for _, a in ipairs(engine.GetAddons()) do
+			if tostring(a.wsid) == wsid then
+				local dir = string.GetPathFromFilename(mdl)
+				local found = file.Find(dir .. "c_arms*.mdl", a.title)
+				arms = found and found[1] and (dir .. found[1]):lower() or ""
+				break
+			end
 		end
 	end
-	return ""
+	return { model = arms, skin = 0, body = "0000000" }
 end
 
 -- Un playermodel incluye las animaciones de jugador (models/m_anm.mdl, f_anm o z_anm); brazos y props no.
@@ -507,6 +566,22 @@ concommand.Add("skinshare_debug", function()
 		local f, d = file.Find("models/*", a.title)
 		if #(f or {}) + #(d or {}) > 0 then print(a.mounted, a.wsid, a.models, #f + #d, a.title) end
 	end
+	-- autoprueba del lector de Lua: siendo host (ahí el Lua de tus addons sí corrió) lo leído tiene que
+	-- coincidir con lo registrado en player_manager
+	local info, n, withHands, bad, unseen = luaModels(true), 0, 0, 0, 0
+	for _, i in pairs(info) do n = n + 1 if i.hands then withHands = withHands + 1 end end
+	for name, m in pairs(player_manager.AllValidModels()) do
+		local real, got = player_manager.TranslatePlayerHands(name), info[m:lower()]
+		if tostring(real.model):lower() ~= CITIZEN then
+			if not got then
+				unseen = unseen + 1
+			elseif not got.hands or got.hands.model ~= real.model:lower() or got.hands.skin ~= real.skin or got.hands.body ~= tostring(real.body) then
+				bad = bad + 1
+				print("  hands mismatch: " .. name, real.model, real.skin, real.body, "read:", got.hands and got.hands.model, got.hands and got.hands.skin, got.hands and got.hands.body)
+			end
+		end
+	end
+	print(("lua scan: %d models, %d with hands | vs registered: %d mismatch, %d not in lua/autorun"):format(n, withHands, bad, unseen))
 end)
 
 -- idioma: auto sigue el idioma de GMod (gmod_language); skinshare_language en/es lo fuerza
@@ -995,8 +1070,7 @@ concommand.Add("skinshare", function()
 		local bg, fl = {}, {}
 		for i = 0, ent:GetNumBodyGroups() - 1 do bg[#bg + 1] = sel.bg[i] or 0 end
 		for i = 0, ent:GetFlexNum() - 1 do fl[#fl + 1] = string.format("%.2f", sel.flex[i] or 0) end
-		local wsid = addonFor(sel.mdl)
-		return { wsid = wsid, mdl = sel.mdl, arms = armsFor(sel.mdl, wsid), skin = sel.skin,
+		return { wsid = addonFor(sel.mdl), mdl = sel.mdl, skin = sel.skin,
 			bg = table.concat(bg, " "), flex = table.concat(fl, " "), col = pcol:GetVector(), wcol = wcol:GetVector() }
 	end
 

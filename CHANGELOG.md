@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.14.1 — sin publicar
+- Fix: las manos del viewmodel casi nunca salían al entrar a la partida de otro (el Lua de tus addons no corre ahí y se adivinaban por nombre de archivo). Ahora se leen los `AddValidHands` del Lua de tus addons montados, con su skin y bodygroups, y el server las pone igual que el gamemode base. Se buscan al compartir, así que los favoritos viejos también se arreglan. El adivinado por nombre queda de respaldo.
+- Fix: los demás veían tu skin y tú seguías con el modelo del gamemode. Cada cliente se ponía el modelo por su cuenta antes de que el server lo aplicara; ahora nadie lo ve hasta que el server lo pone (el cliente solo refresca un modelo que quedó en ERROR mientras montaba).
+- Fix: si un jugador no podía montar la skin (descarga fallida, muy pesada, pisa archivos), el server lo esperaba 60 s en cada cambio. Ahora ese cliente avisa que no pudo y no se le espera.
+- Fix: un addon al que estás suscrito pero tienes desactivado (p. ej. por un preset de addons) se daba por montado. Ahora se monta.
+- Server dedicado: si no puede descargar del Workshop y no tiene el addon, la skin se rechaza al momento con un aviso en el chat, en vez de quedar a medias 60 s.
+- `skinshare_debug` compara las manos leídas del Lua contra las registradas (siendo host deben coincidir).
+
 ## v0.14.0 — 2026-10-11
 - Fix: skins con las texturas en otro addon (un "Texture Pack" en Required items del Workshop) se veían sin texturas para los demás. Ahora también se descargan y montan los Required items, antes que el modelo (sin dependencias de dependencias, y cuentan para el tamaño máximo).
 - Fix: skins cuya ruta tiene espacios (p. ej. `models/kuge/private military contractor/...`) el server las rechazaba en silencio. Ahora se aceptan, y si el server rechaza una skin te avisa en el chat.

@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.14.1 — sin publicar
+## v0.14.1 — 2026-12-25
 - Fix: las manos del viewmodel casi nunca salían al entrar a la partida de otro (el Lua de tus addons no corre ahí y se adivinaban por nombre de archivo). Ahora se leen los `AddValidHands` del Lua de tus addons montados, con su skin y bodygroups, y el server las pone igual que el gamemode base. Se buscan al compartir, así que los favoritos viejos también se arreglan. El adivinado por nombre queda de respaldo.
 - Fix: los demás veían tu skin y tú seguías con el modelo del gamemode. Cada cliente se ponía el modelo por su cuenta antes de que el server lo aplicara; ahora nadie lo ve hasta que el server lo pone (el cliente solo refresca un modelo que quedó en ERROR mientras montaba).
 - Fix: si un jugador no podía montar la skin (descarga fallida, muy pesada, pisa archivos), el server lo esperaba 60 s en cada cambio. Ahora ese cliente avisa que no pudo y no se le espera.

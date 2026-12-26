@@ -14,7 +14,7 @@ Want the other mod to win instead? Admins can untick [b]Override other playermod
 
 [h1]Features[/h1]
 [list]
-[*][b]Built for peer-to-peer.[/b] Host from the main menu like always. Only the host needs this addon; friends get it automatically when they join. Dedicated servers work too.
+[*][b]Built for peer-to-peer.[/b] Host from the main menu like always. Only the host needs this addon; friends get it automatically when they join. Dedicated servers work too: if the server doesn't have the addon, the skin is visual only (the server keeps the gamemode's model for hitboxes).
 [*][b]Use YOUR skins on anyone's game.[/b] The menu lists playermodels from your own subscribed addons, even ones the host has never seen.
 [*][b]Everyone sees you, not an ERROR.[/b] Other players download your skin from the Workshop on the fly (plus its Required items, like separate texture packs), and it's only applied once they've mounted it.
 [*][b]Works in every gamemode.[/b] TTT, Sandbox, Murder and more. Your skin is enforced over the gamemode's model and stays through respawns and new rounds. Non-playermodels (like Prop Hunt props) are left alone.
@@ -37,7 +37,7 @@ Want the other mod to win instead? Admins can untick [b]Override other playermod
 [/list]
 [*][b]Try skins without closing the menu.[/b] "Use and share" keeps the window open, so you can keep testing in front of a mirror.
 [*][b]Extras:[/b] random model button, copy model path, rescan models without changing map.
-[*][b]English and Spanish.[/b] Follows your GMod language, or switch with the EN/ES button.
+[*][b]Hands from another model.[/b] Right-click a model > "Use its hands" to mix hands and playermodel. Off by default, an admin turns it on in Admin > Server.
 [/list]
 
 [h1]How to use[/h1]
@@ -53,7 +53,6 @@ Want the other mod to win instead? Admins can untick [b]Override other playermod
 [*][b]!skin[/b] / [b]skinshare[/b]: open the menu
 [*][b]skinshare_fav "name"[/b]: use a favorite without opening the menu (bind it to a key!)
 [*][b]skinshare_random[/b]: use a random favorite
-[*][b]skinshare_language auto | en | es[/b]: menu language
 [*][b]skinshare_debug[/b]: list which of your addons the menu can see
 [/list]
 
@@ -64,6 +63,7 @@ Everything is in the Admin tab, or use these from the server console:
 [*][b]sv_skinshare_cooldown 1[/b]: seconds between changes (admins skip it)
 [*][b]sv_skinshare_maxsize 300[/b]: max size in MB of a shared addon
 [*][b]sv_skinshare_priority 1[/b]: SkinShare skins win over other mods that force playermodels (Enhanced PlayerModel Selector)
+[*][b]sv_skinshare_hands 0[/b]: set to 1 to let players use another model's hands
 [*][b]sv_skinshare_block_gamemodes "murder,prop_hunt"[/b]
 [*][b]sv_skinshare_block_addons "123,456"[/b]: Workshop IDs that can't be shared
 [*][b]skinshare_admin strip|ban|unban <name or SteamID>[/b]: remove a skin / stop or allow a player using skins
@@ -96,7 +96,7 @@ Con SkinShare escribes [b]!skin[/b] en el chat, eliges cualquier skin de TUS add
 [*][b]Hecho para P2P y para jugar con amigos:[/b] cualquiera puede elegir cualquier skin y mandársela a los demás. Solo el host necesita el addon.
 [*][b]Funciona en TTT y en cualquier modo:[/b] la skin se mantiene entre rondas.
 [*][b]Se acuerda de ti:[/b] tu skin se guarda y se te pone sola cada vez que entras, aunque reinicies GMod.
-[*]Preview 3D, modelos por categoría, bodygroups, cara, colores, manos y favoritos. Menú en español e inglés.
+[*]Preview 3D, modelos por categoría, bodygroups, cara, colores, manos (también las de otro modelo, si el admin lo permite) y favoritos. Menú en inglés.
 [*][b]¿Algo no funciona?[/b] Dale al ícono del bicho junto a cerrar: copia un reporte y abre Reportar errores para que lo pegues ahí.
 [*][b]¿Usas otro selector (Enhanced PlayerModel Selector)?[/b] La skin de SkinShare gana por defecto. Para que gane el otro: [b]!skin > Admin > Server[/b], o [b]sv_skinshare_priority 0[/b].
 [*][b]Panel de admin:[/b] ver la skin de cada jugador y, con un clic, quitársela, bloquearla para todos o no dejar que use skins. También apagarlo en un modo de juego (como Murder) o dejarlo solo para admins.

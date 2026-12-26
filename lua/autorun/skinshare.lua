@@ -1,6 +1,6 @@
 -- SkinShare: un jugador elige uno de SUS addons de modelos y todos lo descargan y montan en partida.
 AddCSLuaFile()
-local VERSION = "0.14.1"
+local VERSION = "0.15.0"
 print("SkinShare v" .. VERSION)
 
 -- config del server (replicada: el cliente la lee para el menú y para filtrar lo que monta)
@@ -13,6 +13,7 @@ local CV = {
 	gamemodes = CreateConVar("sv_skinshare_block_gamemodes", "", FLAGS, "Comma-separated gamemodes where SkinShare is off, e.g. murder,prop_hunt"),
 	addons = CreateConVar("sv_skinshare_block_addons", "", FLAGS, "Comma-separated Workshop IDs that can't be shared"),
 	priority = CreateConVar("sv_skinshare_priority", 1, FLAGS, "SkinShare skins win over other addons that force playermodels (Enhanced PlayerModel Selector)", 0, 1),
+	hands = CreateConVar("sv_skinshare_hands", 0, FLAGS, "Let players use the viewmodel hands of a different playermodel. Off by default", 0, 1),
 }
 
 local function listed(cv, v)
@@ -147,6 +148,12 @@ if SERVER then
 	util.AddNetworkString("skinshare")
 	util.AddNetworkString("skinshare_ack")
 	util.AddNetworkString("skinshare_log")
+	-- un dedicado no trae steamworks.DownloadUGC (solo cliente); el módulo gmsv_workshop se lo agrega
+	if game.IsDedicated() and not (steamworks and steamworks.DownloadUGC) and util.IsBinaryModuleInstalled("workshop") then
+		pcall(require, "workshop")
+	end
+	-- prueba: en 1 ninguna skin toca el modelo del server, como en un dedicado que no tiene el addon
+	local visualOnly = CreateConVar("sv_skinshare_visualonly", 0, FCVAR_NONE, "Skins are only drawn by clients, the server keeps the gamemode's model (what a dedicated server without the addon does)", 0, 1)
 	-- al log del server y al del jugador (sale en su reporte de errores)
 	local function tell(ply, msg)
 		slog(msg)
@@ -159,7 +166,8 @@ if SERVER then
 
 	local function send(ply, s, to)
 		net.Start("skinshare")
-		net.WriteEntity(ply) net.WriteString(s.wsid) net.WriteString(s.mdl)
+		net.WriteEntity(ply) net.WriteString(s.wsid) net.WriteString(s.mdl) net.WriteBool(s.visual or false)
+		if s.visual then net.WriteUInt(s.skin, 8) net.WriteString(s.bg) end -- solo visual: lo pone cada cliente
 		if to then net.Send(to) else net.Broadcast() end
 	end
 
@@ -180,7 +188,7 @@ if SERVER then
 
 	local function active(ply)
 		local s = skins[ply:SteamID64()]
-		return s and s.ready and file.Exists(s.mdl, "GAME") and s
+		return s and s.ready and not s.visual and file.Exists(s.mdl, "GAME") and s
 	end
 
 	-- forzar: cualquier SetModel del gamemode (TTT, etc.) se cambia por la skin elegida
@@ -208,6 +216,11 @@ if SERVER then
 	timer.Create("skinshare_wrap", 1, 0, wrap)
 
 	local function apply(ply)
+		local v = skins[ply:SteamID64()]
+		if v and v.visual and v.ready then -- solo visual: el modelo lo pone cada cliente, aquí solo los colores
+			ply:SetPlayerColor(v.col) ply:SetWeaponColor(v.wcol)
+			return true
+		end
 		local s = active(ply)
 		if not s then return end
 		ply:SetModel(s.mdl)
@@ -301,15 +314,15 @@ if SERVER then
 		if #armsBody > 32 or not armsBody:match("^%d+$") then armsBody = "0000000" end
 		if #bg > 255 or not bg:match("^[%d ]*$") then return end
 		if #flex > 8192 or not flex:match("^[%d%.%- ]*$") then return end
-		-- un dedicado no puede bajar del Workshop (steamworks.DownloadUGC solo existe en cliente): solo sirven
-		-- los addons que el server ya tiene. Se avisa de una vez en lugar de dejar la skin a medias.
+		-- un dedicado sin gmsv_workshop no puede bajar del Workshop: si tampoco tiene el addon instalado, la skin
+		-- queda solo visual. El server sigue con el modelo del gamemode (hitboxes y animaciones bien) y cada
+		-- cliente dibuja el de la skin con su skin y bodygroups, y el dueño sus manos. Sin flexes.
 		local canDownload = steamworks and steamworks.DownloadUGC
-		if game.IsDedicated() and not canDownload and not file.Exists(mdl, "GAME") then
-			return tell(ply, "server refused " .. wsid .. ": this dedicated server can't download addons, it needs this one installed (e.g. in its Workshop collection)")
-		end
+		local visual = visualOnly:GetBool() or game.IsDedicated() and not canDownload and not file.Exists(mdl, "GAME")
+		if visual then tell(ply, "server doesn't have addon " .. wsid .. " and can't download it: skin is visual only (each player's game draws it)") end
 
 		local s = { wsid = wsid, mdl = mdl, arms = arms, armsSkin = armsSkin, armsBody = armsBody, armsMatch = armsMatch,
-			skin = skin, bg = bg, flex = flex, col = col, wcol = wcol, waiting = {} }
+			skin = skin, bg = bg, flex = flex, col = col, wcol = wcol, waiting = {}, visual = visual }
 		for _, p in ipairs(player.GetAll()) do s.waiting[p] = true end
 		skins[ply:SteamID64()] = s
 		send(ply, s)
@@ -412,11 +425,15 @@ end
 local function saveData(d) file.Write(DATA, util.TableToJSON(d, true)) end
 
 local handsFor -- definida abajo
+local chosenHands -- las manos de la última skin que elegí: en modo solo visual me las pongo yo
+local pickedHands -- manos de OTRO modelo que elegí en el menú (c.hands); no se mandan: cada quien solo ve las suyas
 local function choose(c)
+	if c.wsid ~= "" then pickedHands = c.hands end
 	net.Start("skinshare") net.WriteString(c.wsid)
 	if c.mdl then
 		-- las manos se buscan al compartir, no al guardar: los favoritos viejos también salen con las correctas
 		local h = handsFor(c.mdl, c.wsid)
+		chosenHands = h
 		net.WriteString(c.mdl) net.WriteString(h.model) net.WriteUInt(math.Clamp(tonumber(h.skin) or 0, 0, 255), 8)
 		net.WriteString(tostring(h.body or "")) net.WriteBool(h.matchBodySkin == true)
 		net.WriteUInt(c.skin, 8) net.WriteString(c.bg) net.WriteString(c.flex)
@@ -433,16 +450,90 @@ net.Receive("skinshare_log", function()
 	if msg:find("^server refused") or msg:find("^server can't") then chat.AddText(Color(255, 90, 90), "[SkinShare] ", color_white, msg) end
 end)
 
+-- Skins solo visuales: el server no tiene el addon y deja el modelo del gamemode, así que cada cliente le
+-- pone al jugador el modelo, skin y bodygroups, y el dueño se pone sus manos. [jugador] = {mdl, skin, bg}
+local visual = setmetatable({}, { __mode = "k" })
+local myHands, otherHands
+-- vuelve al último modelo que mandó el server (él no lo reenvía porque para él no cambió)
+local function restore(ent)
+	if not IsValid(ent) or not ent.skinshareServerModel then return end
+	ent:SetModel(ent.skinshareServerModel)
+	ent.skinshareServerModel = nil
+end
+local function setVisual(ply, v, hands)
+	if not IsValid(ply) then return end
+	if visual[ply] then restore(ply) end
+	visual[ply] = v
+	if ply ~= LocalPlayer() then return end
+	restore(ply:GetHands())
+	otherHands = hands
+	local h = v and chosenHands
+	myHands = h and h.model ~= "" and file.Exists(h.model, "GAME") and h or nil
+end
+local function dress(ply, v)
+	local cur = ply:GetModel() or ""
+	if cur:lower() ~= v.mdl:lower() then ply.skinshareServerModel = cur end
+	ply:SetModel(v.mdl)
+	ply:SetSkin(v.skin)
+	for i, n in pairs(nums(v.bg)) do ply:SetBodygroup(i, n) end
+end
+-- El server manda su modelo otra vez cuando un jugador respawnea o vuelve a entrar al PVS. Se pone en cada
+-- dibujado sin preguntar si ya lo tiene: tras un respawn GetModel dice que sí y se dibuja el del server.
+hook.Add("PrePlayerDraw", "skinshare", function(ply)
+	local v = visual[ply]
+	if v then dress(ply, v) end
+end)
+-- A ti mismo la predicción te devuelve el modelo del server en cada tick, y cambiarlo ya al dibujar no
+-- alcanza (se veía un instante y volvía al default): se pone dentro de la predicción, como hace Outfitter.
+local function dressMe(ply)
+	local v = ply == LocalPlayer() and visual[ply]
+	if v then dress(ply, v) end
+end
+hook.Add("PlayerTick", "skinshare", dressMe)
+hook.Add("PlayerPostThink", "skinshare", dressMe)
+-- Al morir, el cuerpo es otra entidad con el modelo del server. Se tapa con la skin siguiéndole los huesos:
+-- cambiarle el modelo a un ragdoll ya creado lo deforma si los huesos no son los mismos.
+-- ponytail: solo el cuerpo normal del juego; los que crea el gamemode en el server (TTT) quedan con su modelo.
+hook.Add("CreateClientsideRagdoll", "skinshare", function(ply, rag)
+	local v = visual[ply]
+	local body = v and ClientsideModel(v.mdl)
+	if not IsValid(body) then return end
+	body:SetSkin(v.skin)
+	for i, n in pairs(nums(v.bg)) do body:SetBodygroup(i, n) end
+	local col = ply:GetPlayerColor()
+	body.GetPlayerColor = function() return col end
+	body:SetPos(rag:GetPos())
+	body:SetParent(rag)
+	body:AddEffects(EF_BONEMERGE)
+	rag.RenderOverride = function() end
+	rag:CallOnRemove("skinshare", function() if IsValid(body) then body:Remove() end end)
+end)
+-- También en cada dibujado: al respawnear el server crea otras manos, y tras ponerles el modelo una vez
+-- GetModel devolvía las de la skin mientras se dibujaban las default.
+hook.Add("PreDrawPlayerHands", "skinshare", function(hands)
+	local h = otherHands and CV.hands:GetBool() and file.Exists(otherHands.model, "GAME") and otherHands or myHands
+	if not h then return restore(hands) end -- el admin quitó el permiso: vuelven las del server
+	local cur = hands:GetModel() or ""
+	if cur:lower() ~= h.model:lower() then hands.skinshareServerModel = cur end
+	hands:SetModel(h.model)
+	hands:SetSkin(h.matchBodySkin and LocalPlayer():GetSkin() or tonumber(h.skin) or 0)
+	hands:SetBodyGroups(tostring(h.body or "0000000"))
+end)
+
 net.Receive("skinshare", function()
-	local ply, wsid, mdl = net.ReadEntity(), net.ReadString(), net.ReadString()
-	if wsid == "none" then return end
+	local ply, wsid, mdl, vis = net.ReadEntity(), net.ReadString(), net.ReadString(), net.ReadBool()
+	if wsid == "none" then return setVisual(ply) end
+	local v = vis and { mdl = mdl, skin = net.ReadUInt(8), bg = net.ReadString() }
 	mount(wsid, function(ok)
-		slog((ok and "ready " or "can't mount ") .. wsid .. " " .. mdl .. " for " .. (IsValid(ply) and "userid " .. ply:UserID() or "?"))
+		slog((ok and "ready " or "can't mount ") .. wsid .. " " .. mdl .. " for " .. (IsValid(ply) and "userid " .. ply:UserID() or "?") .. (vis and " (visual only)" or ""))
 		-- se avisa aunque no se pudo montar: el server no espera 60 s a quien nunca la va a tener
 		net.Start("skinshare_ack") net.WriteEntity(ply) net.WriteString(mdl) net.SendToServer()
+		if not IsValid(ply) then return end
+		ok = ok and file.Exists(mdl, "GAME")
+		setVisual(ply, ok and v or nil, ok and pickedHands or nil)
 		-- solo se refresca un modelo que el server YA puso (quedó en ERROR mientras se montaba). Ponerlo antes
 		-- hacía que los demás vieran la skin y el dueño no: a él la predicción le devuelve el modelo del server.
-		if ok and IsValid(ply) and (ply:GetModel() or ""):lower() == mdl:lower() then ply:SetModel(mdl) end
+		if ok and not vis and (ply:GetModel() or ""):lower() == mdl:lower() then ply:SetModel(mdl) end
 	end)
 end)
 
@@ -584,62 +675,33 @@ concommand.Add("skinshare_debug", function()
 	print(("lua scan: %d models, %d with hands | vs registered: %d mismatch, %d not in lua/autorun"):format(n, withHands, bad, unseen))
 end)
 
--- idioma: auto sigue el idioma de GMod (gmod_language); skinshare_language en/es lo fuerza
-local LANG = CreateClientConVar("skinshare_language", "auto", true, false, "auto, en or es")
 local STRINGS = {
-	en = { search = "Search...", models = "Models", favorites = "Favorites", bodygroups = "Bodygroups",
-		face = "Face", colors = "Colors", playercolor = "Player color", weaponcolor = "Weapon color (physgun, etc.)",
-		delete = "Delete", load = "Load", favorite = "Favorite", namePrompt = "Name:", rename = "Rename",
-		addFav = "Add to favorites", select = "Select", rebuild = "Rebuild icon", overwrite = "Overwrite with current", noFavs = "Right-click a model to add it here.",
-		hint = "Drag: rotate   Wheel: zoom   Right-click: favorite",
-		remove = "Remove skin", reset = "Reset", apply = "Use and share",
-		applied = "Skin shared!", removed = "Skin removed",
-		cantShare = "Other players can't download this skin: ", whyMissing = "the addon is private, hidden or doesn't exist.",
-		whySize = "the addon is bigger than %d MB.",
-		whyBlocked = "the server blocked this addon.", blockedOff = "SkinShare is disabled on this server or gamemode.",
-		blockedAdmin = "Only admins can use SkinShare on this server.", blockedBan = "An admin turned off skins for you on this server.",
-		copyPath = "Copy model path", rescan = "Rescan models", random = "Random model", noFavsRandom = "You have no favorites yet.",
-		report = "Having problems? Copy an error report and open the Bug reports page",
-		reportDone = "Error report copied! Paste it (Ctrl+V) in Bug reports on the Workshop page.",
-		admin = "Admin", aPlayers = "Players", aBlocked = "Blocked skins", aServer = "Server",
-		aStrip = "Remove their skin", aBlockSkin = "Block this skin for everyone", aBan = "Don't let them use skins", aUnban = "Let them use skins again",
-		aUnblock = "Unblock", aNoSkin = "no skin", aBanned = "can't use skins",
-		aPlayersHint = "Click a player to remove their skin, block that skin for everyone, or stop them from using skins.",
-		aNoneBlocked = "No blocked skins. To block one, go to Players and click whoever is wearing it.",
-		aBlockedHint = "Nobody can use these skins on this server.",
-		aEnabled = "SkinShare enabled", aThisMode = "Enabled in this gamemode (%s)", aAdminOnly = "Only admins can use it",
-		aOffIn = "Disabled in: %s", aCooldown = "Wait between changes (s)", aMaxSize = "Max addon size (MB)",
-		aPriority = "Override other playermodel selectors", aPriorityHint = "If another addon forces playermodels (e.g. Enhanced PlayerModel Selector), SkinShare skins win. Players without a SkinShare skin keep the other addon's model." },
-	es = { search = "Buscar...", models = "Modelos", favorites = "Favoritos", bodygroups = "Bodygroups",
-		face = "Cara", colors = "Colores", playercolor = "Color del jugador", weaponcolor = "Color del arma (physgun, etc.)",
-		delete = "Borrar", load = "Cargar", favorite = "Favorito", namePrompt = "Nombre:", rename = "Renombrar",
-		addFav = "Agregar a favoritos", select = "Seleccionar", rebuild = "Regenerar ícono", overwrite = "Sobrescribir con el actual", noFavs = "Clic derecho en un modelo para agregarlo aquí.",
-		hint = "Arrastra: girar   Rueda: zoom   Clic derecho: favorito",
-		remove = "Quitar skin", reset = "Reiniciar", apply = "Usar y compartir",
-		applied = "¡Skin compartida!", removed = "Skin quitada",
-		cantShare = "Los demás no pueden descargar esta skin: ", whyMissing = "el addon es privado, está oculto o no existe.",
-		whySize = "el addon pesa más de %d MB.",
-		whyBlocked = "el server bloqueó este addon.", blockedOff = "SkinShare está desactivado en este server o modo de juego.",
-		blockedAdmin = "En este server solo los admins pueden usar SkinShare.", blockedBan = "Un admin te quitó el permiso de usar skins en este server.",
-		copyPath = "Copiar ruta del modelo", rescan = "Reescanear modelos", random = "Modelo aleatorio", noFavsRandom = "Todavía no tienes favoritos.",
-		report = "¿Tienes errores? Copia un reporte y abre la página de Reportar errores",
-		reportDone = "¡Reporte copiado! Pégalo (Ctrl+V) en Reportar errores, en la página del Workshop.",
-		admin = "Admin", aPlayers = "Jugadores", aBlocked = "Skins bloqueadas", aServer = "Server",
-		aStrip = "Quitarle la skin", aBlockSkin = "Bloquear esta skin para todos", aBan = "No dejar que use skins", aUnban = "Dejar que vuelva a usar skins",
-		aUnblock = "Desbloquear", aNoSkin = "sin skin", aBanned = "no puede usar skins",
-		aPlayersHint = "Haz clic en un jugador para quitarle la skin, bloquear esa skin para todos o no dejar que use skins.",
-		aNoneBlocked = "No hay skins bloqueadas. Para bloquear una, ve a Jugadores y haz clic en quien la trae puesta.",
-		aBlockedHint = "Nadie puede usar estas skins en este server.",
-		aEnabled = "SkinShare activado", aThisMode = "Activado en este modo de juego (%s)", aAdminOnly = "Solo los admins pueden usarlo",
-		aOffIn = "Desactivado en: %s", aCooldown = "Espera entre cambios (s)", aMaxSize = "Tamaño máximo del addon (MB)",
-		aPriority = "Prioridad sobre otros selectores de playermodel", aPriorityHint = "Si otro addon fuerza los playermodels (p. ej. Enhanced PlayerModel Selector), ganan las skins de SkinShare. Quien no tenga skin de SkinShare se queda con el modelo del otro addon." },
+	search = "Search...", models = "Models", favorites = "Favorites", bodygroups = "Bodygroups",
+	face = "Face", colors = "Colors", playercolor = "Player color", weaponcolor = "Weapon color (physgun, etc.)",
+	delete = "Delete", load = "Load", favorite = "Favorite", namePrompt = "Name:", rename = "Rename",
+	addFav = "Add to favorites", select = "Select", rebuild = "Rebuild icon", overwrite = "Overwrite with current", noFavs = "Right-click a model to add it here.",
+	hint = "Drag: rotate   Wheel: zoom   Right-click: favorite",
+	remove = "Remove skin", reset = "Reset", apply = "Use and share",
+	applied = "Skin shared!", removed = "Skin removed",
+	cantShare = "Other players can't download this skin: ", whyMissing = "the addon is private, hidden or doesn't exist.",
+	whySize = "the addon is bigger than %d MB.",
+	whyBlocked = "the server blocked this addon.", blockedOff = "SkinShare is disabled on this server or gamemode.",
+	blockedAdmin = "Only admins can use SkinShare on this server.", blockedBan = "An admin turned off skins for you on this server.",
+	copyPath = "Copy model path", rescan = "Rescan models", random = "Random model", noFavsRandom = "You have no favorites yet.",
+	report = "Having problems? Copy an error report and open the Bug reports page",
+	reportDone = "Error report copied! Paste it (Ctrl+V) in Bug reports on the Workshop page.",
+	admin = "Admin", aPlayers = "Players", aBlocked = "Blocked skins", aServer = "Server",
+	aStrip = "Remove their skin", aBlockSkin = "Block this skin for everyone", aBan = "Don't let them use skins", aUnban = "Let them use skins again",
+	aUnblock = "Unblock", aNoSkin = "no skin", aBanned = "can't use skins",
+	aPlayersHint = "Click a player to remove their skin, block that skin for everyone, or stop them from using skins.",
+	aNoneBlocked = "No blocked skins. To block one, go to Players and click whoever is wearing it.",
+	aBlockedHint = "Nobody can use these skins on this server.",
+	aEnabled = "SkinShare enabled", aThisMode = "Enabled in this gamemode (%s)", aAdminOnly = "Only admins can use it",
+	aOffIn = "Disabled in: %s", aCooldown = "Wait between changes (s)", aMaxSize = "Max addon size (MB)",
+	aPriority = "Override other playermodel selectors", aPriorityHint = "If another addon forces playermodels (e.g. Enhanced PlayerModel Selector), SkinShare skins win. Players without a SkinShare skin keep the other addon's model.",
+	useHands = "Use its hands", ownHands = "Back to the model's own hands", handsFrom = "Hands: %s", aHands = "Let players use another model's hands",
 }
-local function lang()
-	local l = LANG:GetString()
-	if l == "auto" then l = GetConVar("gmod_language"):GetString():sub(1, 2) end
-	return STRINGS[l] and l or "en"
-end
-local function T(key) return STRINGS[lang()][key] end
+local function T(key) return STRINGS[key] end
 
 local function warn(msg) chat.AddText(Color(255, 90, 90), "[SkinShare] ", color_white, msg) end
 
@@ -983,6 +1045,7 @@ concommand.Add("skinshare", function()
 				set("gamemodes", v and without(CV.gamemodes, gm) or with(CV.gamemodes, gm))
 			end)
 			check(T("aAdminOnly"), CV.adminonly:GetBool(), function(v) set("adminonly", v and 1 or 0) end)
+			check(T("aHands"), CV.hands:GetBool(), function(v) set("hands", v and 1 or 0) end)
 			check(T("aPriority"), CV.priority:GetBool(), function(v) set("priority", v and 1 or 0) end)
 			hint(T("aPriorityHint"))
 			for _, other in ipairs(items(CV.gamemodes)) do
@@ -1018,15 +1081,25 @@ concommand.Add("skinshare", function()
 
 	local list = allModels()
 	local sel = {}
+	local hands -- { model, skin, body, name } de otro modelo; nil = las del modelo elegido
 	local basePaint = preview.Paint
 	function preview:Paint(w, h)
 		draw.RoundedBox(8, 0, 0, w, h, BG_PREVIEW)
 		basePaint(self, w, h)
 		draw.SimpleText(T("hint"), "SkinShare", 10, 8, Color(255, 255, 255, 110))
+		if hands and CV.hands:GetBool() then draw.SimpleText(T("handsFrom"):format(hands.name), "SkinShareBold", w - 10, 8, TEXT, TEXT_ALIGN_RIGHT) end
 		if sel.mdl then
 			draw.SimpleTextOutlined(list[sel.mdl] or string.StripExtension(string.GetFileFromFilename(sel.mdl)), "DermaLarge",
 				w / 2, h - 12, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_BOTTOM, 1, Color(0, 0, 0, 160))
 		end
+	end
+
+	-- manos de otro modelo: se quedan puestas mientras pruebas skins
+	local function handsOf(mdl)
+		local h = CV.hands:GetBool() and handsFor(mdl, addonFor(mdl))
+		if not h or h.model == "" then return end
+		return { model = h.model:lower(), skin = tonumber(h.skin) or 0, body = tostring(h.body or "0000000"),
+			name = list[mdl] or string.StripExtension(string.GetFileFromFilename(mdl)) }
 	end
 
 	local function pick(mdl, skin, bg, flex)
@@ -1070,12 +1143,13 @@ concommand.Add("skinshare", function()
 		local bg, fl = {}, {}
 		for i = 0, ent:GetNumBodyGroups() - 1 do bg[#bg + 1] = sel.bg[i] or 0 end
 		for i = 0, ent:GetFlexNum() - 1 do fl[#fl + 1] = string.format("%.2f", sel.flex[i] or 0) end
-		return { wsid = addonFor(sel.mdl), mdl = sel.mdl, skin = sel.skin,
+		return { wsid = addonFor(sel.mdl), mdl = sel.mdl, skin = sel.skin, hands = hands,
 			bg = table.concat(bg, " "), flex = table.concat(fl, " "), col = pcol:GetVector(), wcol = wcol:GetVector() }
 	end
 
 	local function load(c)
 		pcol:SetVector(c.col) wcol:SetVector(c.wcol)
+		hands = c.hands
 		pick(c.mdl, c.skin, nums(c.bg), nums(c.flex))
 	end
 
@@ -1105,13 +1179,16 @@ concommand.Add("skinshare", function()
 				icon:SetSize(72, 72) icon:SetModel(mdl) icon:SetTooltip(name)
 				icon.DoClick = function() pick(mdl) end
 				icon.DoRightClick = function()
-					menu({
+					local opts = {
 						{ T("select"), "icon16/user.png", function() pick(mdl) end },
 						{ T("addFav"), "icon16/star.png", function() pick(mdl) addFav() end },
 						false,
 						{ T("copyPath"), "icon16/page_copy.png", function() SetClipboardText(mdl) end },
 						{ T("rebuild"), "icon16/arrow_refresh.png", function() icon:RebuildSpawnIcon() end },
-					})
+					}
+					local h = handsOf(mdl)
+					if h then table.insert(opts, 3, { T("useHands"), "icon16/connect.png", function() hands = h end }) end
+					menu(opts)
 				end
 			end
 		end
@@ -1162,10 +1239,12 @@ concommand.Add("skinshare", function()
 	end
 	preview.DoRightClick = function()
 		if not sel.mdl then return end
-		menu({
+		local opts = {
 			{ T("addFav"), "icon16/star.png", addFav },
-			{ T("reset"), "icon16/arrow_refresh.png", function() pick(sel.mdl) end },
-		})
+			{ T("reset"), "icon16/arrow_refresh.png", function() hands = nil pick(sel.mdl) end },
+		}
+		if hands then opts[#opts + 1] = { T("ownHands"), "icon16/disconnect.png", function() hands = nil end } end
+		menu(opts)
 	end
 
 	button(bar, T("remove"), LEFT, function()
@@ -1173,12 +1252,6 @@ concommand.Add("skinshare", function()
 		choose({ wsid = "none" })
 		notification.AddLegacy(T("removed"), NOTIFY_GENERIC, 3)
 	end)
-	local langBtn = button(bar, lang():upper(), RIGHT, function()
-		LANG:SetString(lang() == "en" and "es" or "en")
-		f:Close()
-		timer.Simple(0, function() RunConsoleCommand("skinshare") end)
-	end)
-	langBtn:SetWide(40)
 	-- en la barra de título, junto a cerrar
 	local bug = f:Add("DImageButton")
 	bug:SetImage("icon16/bug.png") bug:SetSize(16, 16) bug:SetTooltip(T("report"))
@@ -1192,7 +1265,7 @@ concommand.Add("skinshare", function()
 	end
 	local layout = f.PerformLayout
 	f.PerformLayout = function(s, w, h) layout(s, w, h) bug:SetPos(w - 31 - 4 - 24, 4) end
-	button(bar, T("reset"), LEFT, function() if sel.mdl then pick(sel.mdl) end end)
+	button(bar, T("reset"), LEFT, function() if sel.mdl then hands = nil pick(sel.mdl) end end)
 	local dice = button(bar, "", LEFT, function()
 		local pool = {}
 		for mdl in pairs(list) do if showable(mdl) then pool[#pool + 1] = mdl end end
@@ -1217,6 +1290,7 @@ concommand.Add("skinshare", function()
 	local bg, flex = {}, {}
 	for i = 0, me:GetNumBodyGroups() - 1 do bg[i] = me:GetBodygroup(i) end
 	for i = 0, me:GetFlexNum() - 1 do flex[i] = me:GetFlexWeight(i) end
+	if data.last and data.last.mdl == me:GetModel():lower() then hands = data.last.hands end
 	pick(me:GetModel(), me:GetSkin(), bg, flex)
 end)
 

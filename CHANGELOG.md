@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.15.0 — 2026-12-26
+- **Manos de otro modelo**: clic derecho a un modelo > "Use its hands", y "Use and share". Se quedan puestas mientras pruebas otros modelos (el preview dice de quién son) y se guardan en favoritos; se quitan con Reset o clic derecho en el preview. Solo sale en modelos que traen manos. Te las pone tu propio juego y solo las ves tú en primera persona. Viene apagada: Admin > Server > "Let players use another model's hands" (`sv_skinshare_hands 1`).
+- El menú queda solo en inglés: se quitan el botón EN/ES y `skinshare_language`.
+- Fix: en un server dedicado que no tiene el addon, la v0.14.1 rechazaba la skin. Un dedicado no puede descargar del Workshop, así que ahora la skin queda **solo visual**: el server sigue con el modelo del gamemode (hitboxes y animaciones normales) y el juego de cada jugador le pone el modelo, la skin y los bodygroups, también para ti mismo, y tú te pones tus manos. Aguanta morir y respawnear, y el cuerpo también sale con la skin. Sin flexes. Sale una línea en el reporte de errores, no en el chat.
+- Server dedicado con el módulo [gmsv_workshop](https://github.com/WilliamVenner/gmsv_workshop) instalado: SkinShare lo carga y el server descarga y monta las skins como en p2p (completas). Sin probar con el módulo real.
+- `sv_skinshare_visualonly 1` (no está en el menú): fuerza el modo solo visual en cualquier server, para probarlo siendo host.
+
 ## v0.14.1 — 2026-12-25
 - Fix: las manos del viewmodel casi nunca salían al entrar a la partida de otro (el Lua de tus addons no corre ahí y se adivinaban por nombre de archivo). Ahora se leen los `AddValidHands` del Lua de tus addons montados, con su skin y bodygroups, y el server las pone igual que el gamemode base. Se buscan al compartir, así que los favoritos viejos también se arreglan. El adivinado por nombre queda de respaldo.
 - Fix: los demás veían tu skin y tú seguías con el modelo del gamemode. Cada cliente se ponía el modelo por su cuenta antes de que el server lo aplicara; ahora nadie lo ve hasta que el server lo pone (el cliente solo refresca un modelo que quedó en ERROR mientras montaba).

@@ -1,6 +1,6 @@
 -- SkinShare: un jugador elige uno de SUS addons de modelos y todos lo descargan y montan en partida.
 AddCSLuaFile()
-local VERSION = "0.15.0"
+local VERSION = "0.15.1"
 print("SkinShare v" .. VERSION)
 
 -- config del server (replicada: el cliente la lee para el menú y para filtrar lo que monta)
@@ -166,7 +166,8 @@ if SERVER then
 
 	local function send(ply, s, to)
 		net.Start("skinshare")
-		net.WriteEntity(ply) net.WriteString(s.wsid) net.WriteString(s.mdl) net.WriteBool(s.visual or false)
+		-- UserID y no la entidad: a quien va entrando o está lejos ese jugador todavía no le existe y llegaría NULL
+		net.WriteUInt(ply:UserID(), 16) net.WriteString(s.wsid) net.WriteString(s.mdl) net.WriteBool(s.visual or false)
 		if s.visual then net.WriteUInt(s.skin, 8) net.WriteString(s.bg) end -- solo visual: lo pone cada cliente
 		if to then net.Send(to) else net.Broadcast() end
 	end
@@ -273,7 +274,7 @@ if SERVER then
 
 	-- cada cliente avisa cuando ya montó la skin; si el server la pone antes, ese cliente la cachea como ERROR
 	net.Receive("skinshare_ack", function(_, from)
-		local owner, mdl = net.ReadEntity(), net.ReadString()
+		local owner, mdl = Player(net.ReadUInt(16)), net.ReadString()
 		local s = IsValid(owner) and skins[owner:SteamID64()]
 		if s and s.mdl == mdl then s.waiting[from] = nil end
 	end)
@@ -451,8 +452,8 @@ net.Receive("skinshare_log", function()
 end)
 
 -- Skins solo visuales: el server no tiene el addon y deja el modelo del gamemode, así que cada cliente le
--- pone al jugador el modelo, skin y bodygroups, y el dueño se pone sus manos. [jugador] = {mdl, skin, bg}
-local visual = setmetatable({}, { __mode = "k" })
+-- pone al jugador el modelo, skin y bodygroups, y el dueño se pone sus manos. [UserID] = {mdl, skin, bg}
+local visual = {}
 local myHands, otherHands
 -- vuelve al último modelo que mandó el server (él no lo reenvía porque para él no cambió)
 local function restore(ent)
@@ -460,11 +461,11 @@ local function restore(ent)
 	ent:SetModel(ent.skinshareServerModel)
 	ent.skinshareServerModel = nil
 end
-local function setVisual(ply, v, hands)
-	if not IsValid(ply) then return end
-	if visual[ply] then restore(ply) end
-	visual[ply] = v
-	if ply ~= LocalPlayer() then return end
+local function setVisual(uid, v, hands)
+	local ply = Player(uid)
+	if visual[uid] then restore(ply) end
+	visual[uid] = v
+	if not IsValid(ply) or ply ~= LocalPlayer() then return end
 	restore(ply:GetHands())
 	otherHands = hands
 	local h = v and chosenHands
@@ -480,13 +481,20 @@ end
 -- El server manda su modelo otra vez cuando un jugador respawnea o vuelve a entrar al PVS. Se pone en cada
 -- dibujado sin preguntar si ya lo tiene: tras un respawn GetModel dice que sí y se dibuja el del server.
 hook.Add("PrePlayerDraw", "skinshare", function(ply)
-	local v = visual[ply]
+	local v = visual[ply:UserID()]
 	if v then dress(ply, v) end
+end)
+-- A los demás también antes de dibujar: si otro addon devuelve algo en su PrePlayerDraw, el de arriba no corre
+hook.Add("Think", "skinshare", function()
+	for uid, v in pairs(visual) do
+		local ply = Player(uid)
+		if IsValid(ply) and ply ~= LocalPlayer() and not ply:IsDormant() then dress(ply, v) end
+	end
 end)
 -- A ti mismo la predicción te devuelve el modelo del server en cada tick, y cambiarlo ya al dibujar no
 -- alcanza (se veía un instante y volvía al default): se pone dentro de la predicción, como hace Outfitter.
 local function dressMe(ply)
-	local v = ply == LocalPlayer() and visual[ply]
+	local v = ply == LocalPlayer() and visual[ply:UserID()]
 	if v then dress(ply, v) end
 end
 hook.Add("PlayerTick", "skinshare", dressMe)
@@ -495,7 +503,7 @@ hook.Add("PlayerPostThink", "skinshare", dressMe)
 -- cambiarle el modelo a un ragdoll ya creado lo deforma si los huesos no son los mismos.
 -- ponytail: solo el cuerpo normal del juego; los que crea el gamemode en el server (TTT) quedan con su modelo.
 hook.Add("CreateClientsideRagdoll", "skinshare", function(ply, rag)
-	local v = visual[ply]
+	local v = ply:IsPlayer() and visual[ply:UserID()]
 	local body = v and ClientsideModel(v.mdl)
 	if not IsValid(body) then return end
 	body:SetSkin(v.skin)
@@ -521,19 +529,19 @@ hook.Add("PreDrawPlayerHands", "skinshare", function(hands)
 end)
 
 net.Receive("skinshare", function()
-	local ply, wsid, mdl, vis = net.ReadEntity(), net.ReadString(), net.ReadString(), net.ReadBool()
-	if wsid == "none" then return setVisual(ply) end
+	local uid, wsid, mdl, vis = net.ReadUInt(16), net.ReadString(), net.ReadString(), net.ReadBool()
+	if wsid == "none" then return setVisual(uid) end
 	local v = vis and { mdl = mdl, skin = net.ReadUInt(8), bg = net.ReadString() }
 	mount(wsid, function(ok)
-		slog((ok and "ready " or "can't mount ") .. wsid .. " " .. mdl .. " for " .. (IsValid(ply) and "userid " .. ply:UserID() or "?") .. (vis and " (visual only)" or ""))
+		slog((ok and "ready " or "can't mount ") .. wsid .. " " .. mdl .. " for userid " .. uid .. (vis and " (visual only)" or ""))
 		-- se avisa aunque no se pudo montar: el server no espera 60 s a quien nunca la va a tener
-		net.Start("skinshare_ack") net.WriteEntity(ply) net.WriteString(mdl) net.SendToServer()
-		if not IsValid(ply) then return end
+		net.Start("skinshare_ack") net.WriteUInt(uid, 16) net.WriteString(mdl) net.SendToServer()
 		ok = ok and file.Exists(mdl, "GAME")
-		setVisual(ply, ok and v or nil, ok and pickedHands or nil)
+		setVisual(uid, ok and v or nil, ok and pickedHands or nil)
 		-- solo se refresca un modelo que el server YA puso (quedó en ERROR mientras se montaba). Ponerlo antes
 		-- hacía que los demás vieran la skin y el dueño no: a él la predicción le devuelve el modelo del server.
-		if ok and not vis and (ply:GetModel() or ""):lower() == mdl:lower() then ply:SetModel(mdl) end
+		local ply = Player(uid)
+		if ok and not vis and IsValid(ply) and (ply:GetModel() or ""):lower() == mdl:lower() then ply:SetModel(mdl) end
 	end)
 end)
 

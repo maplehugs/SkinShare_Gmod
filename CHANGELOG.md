@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.15.1 — 2026-12-26
+- Fix: en un server dedicado los demás podían seguir viéndote con el modelo default. El aviso de tu skin apuntaba a la entidad del jugador, y a quien iba entrando o estaba lejos esa entidad todavía no le existía, así que el aviso se perdía. Ahora va por UserID y se te pone la skin en cuanto apareces.
+- Fix: si otro addon corta el hook `PrePlayerDraw`, la skin de los demás se pone igual.
+
 ## v0.15.0 — 2026-12-26
 - **Manos de otro modelo**: clic derecho a un modelo > "Use its hands", y "Use and share". Se quedan puestas mientras pruebas otros modelos (el preview dice de quién son) y se guardan en favoritos; se quitan con Reset o clic derecho en el preview. Solo sale en modelos que traen manos. Te las pone tu propio juego y solo las ves tú en primera persona. Viene apagada: Admin > Server > "Let players use another model's hands" (`sv_skinshare_hands 1`).
 - El menú queda solo en inglés: se quitan el botón EN/ES y `skinshare_language`.

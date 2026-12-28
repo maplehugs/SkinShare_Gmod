@@ -1,5 +1,8 @@
 # Changelog
 
+## Sin publicar
+- Fix: el ícono del bicho del menú abría Suggestions en vez de Bug reports.
+
 ## v0.15.2 — 2026-12-28
 - Fix: tras un cambio de mapa o al reconectarse sin cerrar el juego, las skins que ya se habían bajado se rechazaban con "it would replace" y se veía el modelo default. Lo montado sigue montado aunque el Lua se reinicie; ahora se reconoce como el mismo addon.
 - Fix: los demás podían ver una de tus skins y las otras no. Muchas skins traen los mismos archivos (p. ej. `materials/shared/normal.vtf`), y con que uno ya existiera la siguiente se rechazaba con "it would replace". Ahora un archivo idéntico no cuenta como reemplazo; uno distinto sí se sigue rechazando.

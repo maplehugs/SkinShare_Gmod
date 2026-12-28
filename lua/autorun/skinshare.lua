@@ -769,7 +769,7 @@ local function share(c)
 end
 
 -- reporte para pegar en Bug reports del Workshop: versión, settings, skins de todos y el log
-local BUGS = "https://steamcommunity.com/workshop/filedetails/discussion/3816842120/587314210897263174/"
+local BUGS = "https://steamcommunity.com/workshop/filedetails/discussion/3816842120/587314210897263118/"
 local function report()
 	local me, last = LocalPlayer(), loadData().last or {}
 	local out = {

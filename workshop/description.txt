@@ -1,106 +1,93 @@
-[h1]Your skins. Their screens. No reconnect.[/h1]
+[h1]Bring your own playermodels to multiplayer[/h1]
 
-[b]Ever joined a friend's game and showed up as a giant red ERROR?[/b] Or opened the playermodel menu and found none of your skins, only the host's? Tired of asking the host to add your model to the collection and restart?
+SkinShare lets every player pick a playermodel from [b]their own[/b] Workshop addons. Everyone else downloads it and sees it on them [b]mid-game[/b]: no server collection, no map change, no reconnecting.
 
-[b]SkinShare fixes all of that.[/b] Type [b]!skin[/b] in chat, pick any playermodel YOU own, and every other player downloads it and sees it on you [b]mid-game[/b]. No server collection, no admin and no reconnect.
+Type [b]!skin[/b] in chat, choose a model and press [b]Use and share[/b].
 
-Made for playing with friends: [b]anyone[/b] in the game can pick [b]any[/b] skin they have and send it to everyone else.
-
-[quote][b]⚠ Using another playermodel selector?[/b] (Enhanced PlayerModel Selector, or any mod that forces models)
-SkinShare skins [b]win by default[/b]: players with a SkinShare skin keep it, everyone else keeps the other mod's model.
-Want the other mod to win instead? Admins can untick [b]Override other playermodel selectors[/b] in [b]!skin > Admin > Server[/b] (or [b]sv_skinshare_priority 0[/b]).[/quote]
+[list]
+[*]Only the host or server needs the addon. Players get the menu when they join.
+[*]Works on listen servers (peer-to-peer) and dedicated servers.
+[*]Works in Sandbox, TTT, Murder and other gamemodes.
+[/list]
 
 [hr][/hr]
 
 [h1]Features[/h1]
+
+[b]Sharing[/b]
 [list]
-[*][b]Built for peer-to-peer.[/b] Host from the main menu like always. Only the host needs this addon; friends get it automatically when they join. Dedicated servers work too: if the server doesn't have the addon, the skin is visual only (the server keeps the gamemode's model for hitboxes).
-[*][b]Use YOUR skins on anyone's game.[/b] The menu lists playermodels from your own subscribed addons, even ones the host has never seen.
-[*][b]Everyone sees you, not an ERROR.[/b] Other players download your skin from the Workshop on the fly (plus its Required items, like separate texture packs), and it's only applied once they've mounted it.
-[*][b]Works in every gamemode.[/b] TTT, Sandbox, Murder and more. Your skin is enforced over the gamemode's model and stays through respawns and new rounds. Non-playermodels (like Prop Hunt props) are left alone.
-[*][b]Remembers you.[/b] Your last skin is saved on your PC and reapplied every time you join, even after restarting GMod or coming back another day.
-[*][b]Full customization:[/b]
-[list]
-[*]Live 3D preview: drag to rotate, scroll to zoom
-[*]Searchable icon grid of every playermodel you have, grouped by category (like the new Sandbox selector) or by addon
-[*]Skins and bodygroups
-[*]Face (flexes)
-[*]Player and weapon color
-[*]Viewmodel hands (when the addon includes them)
-[*]Favorites: right-click any model or the preview to save the full setup; click to load, right-click to rename, overwrite or delete
-[/list]
-[*][b]Admin panel[/b] (only admins see it), with three tabs:
-[list]
-[*][b]Players:[/b] see everyone's current skin and, in one click, remove it, block that skin for everyone, or stop that player from using skins.
-[*][b]Blocked skins:[/b] everything you've blocked, with an Unblock button.
-[*][b]Server:[/b] turn SkinShare on/off, turn it off just for this gamemode (e.g. Murder, Prop Hunt), admin-only mode, priority over other playermodel selectors (on by default), cooldown and max addon size.
-[/list]
-[*][b]Try skins without closing the menu.[/b] "Use and share" keeps the window open, so you can keep testing in front of a mirror.
-[*][b]Extras:[/b] random model button, copy model path, rescan models without changing map.
-[*][b]Hands from another model.[/b] Right-click a model > "Use its hands" to mix hands and playermodel. Off by default, an admin turns it on in Admin > Server.
+[*]Lists the playermodels from your subscribed addons, even ones the server doesn't have.
+[*]Downloads the model and its Required items (such as separate texture packs) for the other players.
+[*]Keeps your skin through respawns and new rounds. Props from gamemodes like Prop Hunt are left alone.
+[*]Remembers your last skin and applies it the next time you join.
 [/list]
 
-[h1]How to use[/h1]
-[olist]
-[*]The host subscribes to SkinShare and starts a game.
-[*]Friends join. They don't need to install anything.
-[*]Type [b]!skin[/b] in chat, [b]skinshare[/b] in the console, or click the SkinShare icon in the Sandbox C menu.
-[*]Pick a model, tweak it, hit [b]Use and share[/b]. Done.
-[/olist]
+[b]Customization[/b]
+[list]
+[*]Live 3D preview and a searchable model grid sorted by category
+[*]Skins, bodygroups, face flexes, player color and weapon color
+[*]Viewmodel hands that match your model
+[*]Hands from a different model: right-click a model > [b]Use its hands[/b] (off by default, only you see them)
+[*]Favorites that save the full setup, and a random model button
+[/list]
+
+[b]Admin panel[/b]
+[list]
+[*][b]Players:[/b] see what everyone is wearing, remove a skin, block it, or stop a player from using skins
+[*][b]Blocked skins:[/b] review and unblock
+[*][b]Server:[/b] turn SkinShare off completely or per gamemode, admin-only mode, cooldown, size limit and other settings
+[/list]
+
+[hr][/hr]
+
+[h1]Dedicated servers[/h1]
+Add SkinShare to the server's Workshop collection and restart the server. Restart it again after each SkinShare update to get the new version.
+
+If the server doesn't have a player's model, the skin is [b]visual only[/b]: every player still sees it, while the server keeps the gamemode's model for hitboxes. Face flexes aren't shown in this mode. For full support, add the playermodel to the server's collection too.
+
+[hr][/hr]
 
 [h1]Commands[/h1]
 [list]
-[*][b]!skin[/b] / [b]skinshare[/b]: open the menu
-[*][b]skinshare_fav "name"[/b]: use a favorite without opening the menu (bind it to a key!)
-[*][b]skinshare_random[/b]: use a random favorite
-[*][b]skinshare_debug[/b]: list which of your addons the menu can see
+[*][b]!skin[/b] or [b]skinshare[/b]: open the menu (also in the Sandbox C menu)
+[*][b]skinshare_fav "name"[/b]: apply a favorite, useful for key binds
+[*][b]skinshare_random[/b]: apply a random favorite
+[*][b]skinshare_debug[/b]: list the addons the menu can see
 [/list]
 
 [h1]Server settings[/h1]
-Everything is in the Admin tab, or use these from the server console:
+All of these are also in [b]!skin > Admin[/b].
 [list]
-[*][b]sv_skinshare_enabled 1[/b] / [b]sv_skinshare_adminonly 0[/b]
+[*][b]sv_skinshare_enabled 1[/b]: turn SkinShare on or off
+[*][b]sv_skinshare_adminonly 0[/b]: only admins can share skins
 [*][b]sv_skinshare_cooldown 1[/b]: seconds between changes (admins skip it)
-[*][b]sv_skinshare_maxsize 300[/b]: max size in MB of a shared addon
-[*][b]sv_skinshare_priority 1[/b]: SkinShare skins win over other mods that force playermodels (Enhanced PlayerModel Selector)
-[*][b]sv_skinshare_hands 0[/b]: set to 1 to let players use another model's hands
-[*][b]sv_skinshare_block_gamemodes "murder,prop_hunt"[/b]
+[*][b]sv_skinshare_maxsize 300[/b]: size limit of a shared addon, in MB
+[*][b]sv_skinshare_priority 1[/b]: SkinShare skins win over other playermodel selectors
+[*][b]sv_skinshare_hands 0[/b]: let players use another model's hands
+[*][b]sv_skinshare_block_gamemodes "murder,prop_hunt"[/b]: gamemodes where it's off
 [*][b]sv_skinshare_block_addons "123,456"[/b]: Workshop IDs that can't be shared
-[*][b]skinshare_admin strip|ban|unban <name or SteamID>[/b]: remove a skin / stop or allow a player using skins
+[*][b]skinshare_admin strip|ban|unban <name or SteamID>[/b]: remove a skin, or stop or allow a player using skins
 [/list]
-[b]For developers:[/b] return false from the [b]SkinShareCanUse[/b] hook (shared) to block SkinShare for a player, e.g. during a round or for a team.
+[b]Developers:[/b] return false from the shared hook [b]SkinShareCanUse[/b] to block SkinShare for a player.
+
+[hr][/hr]
 
 [h1]FAQ[/h1]
-[b]Do my friends need to subscribe?[/b]
-No. Only the host does. The menu is sent to everyone when they join.
+[b]Do other players need to subscribe?[/b]
+No. Only the host or the server does.
 
-[b]My skin doesn't show up in the list.[/b]
-Make sure the addon is enabled in your Addons menu, then run [b]skinshare_debug[/b] in the console and check that it's listed.
+[b]I use Enhanced PlayerModel Selector. Will they conflict?[/b]
+No. Players with a SkinShare skin keep it, and everyone else keeps the other addon's model. To reverse that, untick [b]Override other playermodel selectors[/b] in [b]!skin > Admin > Server[/b].
 
-[b]Something doesn't work?[/b]
-Click the [b]bug icon[/b] next to the close button in the menu. It copies an error report and opens the Bug reports discussion: paste it there (Ctrl+V).
+[b]My model isn't in the list.[/b]
+Make sure its addon is enabled in the Addons menu, then run [b]skinshare_debug[/b] in the console to check that it's listed.
 
-[b]Can anyone make everyone download anything?[/b]
-No. Only public Workshop items up to 300 MB (configurable) are shared, and admins can block any addon. An addon that would overwrite files already in the game (texture, sound or model replacement packs) is never mounted on other players.
+[b]Can a player make others download anything?[/b]
+Only public Workshop addons under the size limit, and admins can block any of them. Addons that would replace different files already in your game are never mounted.
 
-[h1]Credits[/h1]
-The menu layout is inspired by [url=https://steamcommunity.com/sharedfiles/filedetails/?id=504945881]Enhanced PlayerModel Selector[/url] by LibertyForce. SkinShare is a separate implementation built around sharing skins between players.
-
-[hr][/hr]
-
-[h1]Español[/h1]
-[b]¿Te has unido a la partida de un amigo y saliste como un ERROR gigante?[/b] ¿O abriste el menú de skins y solo estaban las del host?
-
-Con SkinShare escribes [b]!skin[/b] en el chat, eliges cualquier skin de TUS addons, y a los demás se les descarga y la ven en ti [b]en plena partida[/b], sin reconectar.
-[list]
-[*][b]Hecho para P2P y para jugar con amigos:[/b] cualquiera puede elegir cualquier skin y mandársela a los demás. Solo el host necesita el addon.
-[*][b]Funciona en TTT y en cualquier modo:[/b] la skin se mantiene entre rondas.
-[*][b]Se acuerda de ti:[/b] tu skin se guarda y se te pone sola cada vez que entras, aunque reinicies GMod.
-[*]Preview 3D, modelos por categoría, bodygroups, cara, colores, manos (también las de otro modelo, si el admin lo permite) y favoritos. Menú en inglés.
-[*][b]¿Algo no funciona?[/b] Dale al ícono del bicho junto a cerrar: copia un reporte y abre Reportar errores para que lo pegues ahí.
-[*][b]¿Usas otro selector (Enhanced PlayerModel Selector)?[/b] La skin de SkinShare gana por defecto. Para que gane el otro: [b]!skin > Admin > Server[/b], o [b]sv_skinshare_priority 0[/b].
-[*][b]Panel de admin:[/b] ver la skin de cada jugador y, con un clic, quitársela, bloquearla para todos o no dejar que use skins. También apagarlo en un modo de juego (como Murder) o dejarlo solo para admins.
-[/list]
+[b]Found a bug or have an idea?[/b]
+Post it in [url=https://steamcommunity.com/workshop/filedetails/discussion/3816842120/587314210897263118/]Bug reports[/url] or [url=https://steamcommunity.com/workshop/filedetails/discussion/3816842120/587314210897263174/]Suggestions[/url]. The bug icon in the menu copies an error report you can paste there.
 
 [hr][/hr]
-[i]Tags: player model playermodel pm mdl character select selector playermodel selector menu context menu c menu skin skins skin changer bodygroup bodygroups flex flexes face color player color hands c_hands viewmodel custom favorite favorites save load share sharing download mount workshop multiplayer friends p2p listen server ttt trouble in terrorist town sandbox murder prop hunt error fix[/i]
+Menu layout inspired by [url=https://steamcommunity.com/sharedfiles/filedetails/?id=504945881]Enhanced PlayerModel Selector[/url] by LibertyForce. SkinShare is a separate implementation.
+[i]Keywords: playermodel selector, player model, pm, skin changer, bodygroups, c_hands, viewmodel, multiplayer, p2p[/i]

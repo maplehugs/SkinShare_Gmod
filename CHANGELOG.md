@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.15.2 — 2026-12-28
+- Fix: tras un cambio de mapa o al reconectarse sin cerrar el juego, las skins que ya se habían bajado se rechazaban con "it would replace" y se veía el modelo default. Lo montado sigue montado aunque el Lua se reinicie; ahora se reconoce como el mismo addon.
+- Fix: los demás podían ver una de tus skins y las otras no. Muchas skins traen los mismos archivos (p. ej. `materials/shared/normal.vtf`), y con que uno ya existiera la siguiente se rechazaba con "it would replace". Ahora un archivo idéntico no cuenta como reemplazo; uno distinto sí se sigue rechazando.
+- Fix: si estabas suscrito a una skin que el juego todavía no terminaba de montar, SkinShare la daba por lista y no se veía.
+- Fix: las manos elegidas salían un instante y volvían a las otras si un addon como Outfitter también pone manos. Las de SkinShare se ponen al final.
+- Fix (server dedicado): al cambiar de skin rápido podía quedar la anterior, o volver sola después de quitártela, si terminaba de bajar más tarde que la nueva.
+- Fix (server dedicado): si el gamemode te vuelve un prop, la skin ya no lo tapa.
+- Fix (host con Enhanced PlayerModel Selector): quien no traía skin de SkinShare ni el "force" del selector (y los bots) se quedaba sin modelo, con un error "stack overflow". Los dos addons se llamaban uno al otro sin parar.
+
 ## v0.15.1 — 2026-12-26
 - Fix: en un server dedicado los demás podían seguir viéndote con el modelo default. El aviso de tu skin apuntaba a la entidad del jugador, y a quien iba entrando o estaba lejos esa entidad todavía no le existía, así que el aviso se perdía. Ahora va por UserID y se te pone la skin en cuanto apareces.
 - Fix: si otro addon corta el hook `PrePlayerDraw`, la skin de los demás se pone igual.

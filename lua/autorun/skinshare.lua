@@ -1,6 +1,6 @@
 -- SkinShare: un jugador elige uno de SUS addons de modelos y todos lo descargan y montan en partida.
 AddCSLuaFile()
-local VERSION = "0.15.1"
+local VERSION = "0.15.2"
 print("SkinShare v" .. VERSION)
 
 -- config del server (replicada: el cliente la lee para el menú y para filtrar lo que monta)
@@ -49,8 +49,8 @@ local function gmaFiles(f)
 	while true do
 		local n = f:ReadULong()
 		if not n or n == 0 or f:EndOfFile() then return out end
-		out[#out + 1] = str():lower()
-		f:Skip(12) -- tamaño + crc
+		out[#out + 1] = { path = str():lower(), size = f:ReadULong() }
+		f:Skip(8) -- resto del tamaño (64 bits) + crc
 	end
 end
 
@@ -78,11 +78,26 @@ local function download(wsid, cb)
 			local list = f and gmaFiles(f)
 			if own and f then f:Close() end
 			if not list then slog("can't read " .. path) return cb(false) end
-			for _, p in ipairs(list) do
-				if not p:find("^lua/") and file.Exists(p, "GAME") then
-					slog("not mounting " .. wsid .. ", it would replace " .. p)
-					return cb(false)
+			-- Lo montado sigue montado al cambiar de mapa o reconectarse, pero SkinShareMounted se vacía: si ya están
+			-- todos los archivos con el mismo tamaño, es el mismo addon y no hay nada que montar (ni que reemplazar).
+			-- Si solo son algunos tampoco reemplaza nada: muchas skins traen el mismo materials/shared/normal.vtf
+			local total, same, found = 0, 0
+			for _, e in ipairs(list) do
+				if not e.path:find("^lua/") then
+					total = total + 1
+					if file.Exists(e.path, "GAME") then
+						if file.Size(e.path, "GAME") == e.size then same = same + 1 else found = found or e.path end
+					end
 				end
+			end
+			if total > 0 and same == total then
+				slog("already mounted " .. wsid)
+				SkinShareMounted[wsid] = true
+				return cb(true)
+			end
+			if found then
+				slog("not mounting " .. wsid .. ", it would replace " .. found)
+				return cb(false)
 			end
 		end
 		local ok = game.MountGMA(path)
@@ -103,10 +118,11 @@ end
 local function mount(wsid, cb)
 	if wsid == "0" then return cb(true) end -- modelo del juego base, todos lo tienen
 	if listed(CV.addons, wsid) then slog("blocked by server: " .. wsid) return cb(false) end
-	-- suscrito y activado: el juego ya lo montó (y sus Required items), sin límite de tamaño ni descargas.
-	-- Suscrito pero desactivado (p. ej. por un preset de addons) no está montado: sigue abajo y se monta.
-	if steamworks.IsSubscribed and steamworks.IsSubscribed(wsid)
-		and (not steamworks.ShouldMountAddon or steamworks.ShouldMountAddon(wsid)) then return cb(true) end
+	-- el juego ya lo montó (y sus Required items): sin límite de tamaño ni descargas. Estar suscrito no basta: si
+	-- está desactivado (p. ej. por un preset de addons) o todavía se está bajando, sigue abajo y se monta.
+	for _, a in ipairs(engine.GetAddons()) do
+		if a.mounted and tostring(a.wsid) == wsid then return cb(true) end
+	end
 	local function main() download(wsid, cb) end
 	if not steamworks.FileInfo then return main() end
 	steamworks.FileInfo(wsid, function(info)
@@ -172,6 +188,12 @@ if SERVER then
 		if to then net.Send(to) else net.Broadcast() end
 	end
 
+	local function look(ply, s)
+		ply:SetSkin(math.min(s.skin, ply:SkinCount() - 1))
+		for i, v in pairs(nums(s.bg)) do ply:SetBodygroup(i, v) end
+		for i, v in pairs(nums(s.flex)) do ply:SetFlexWeight(i, math.Clamp(v, -1, 1)) end
+	end
+
 	-- solo se reemplazan playermodels: así Prop Hunt y similares pueden seguir volviéndote un prop
 	local function isPlayerModel(m)
 		m = m:lower()
@@ -180,13 +202,6 @@ if SERVER then
 			if v:lower() == m then return true end
 		end
 	end
-
-	local function look(ply, s)
-		ply:SetSkin(math.min(s.skin, ply:SkinCount() - 1))
-		for i, v in pairs(nums(s.bg)) do ply:SetBodygroup(i, v) end
-		for i, v in pairs(nums(s.flex)) do ply:SetFlexWeight(i, math.Clamp(v, -1, 1)) end
-	end
-
 	local function active(ply)
 		local s = skins[ply:SteamID64()]
 		return s and s.ready and not s.visual and file.Exists(s.mdl, "GAME") and s
@@ -196,14 +211,23 @@ if SERVER then
 	local meta = FindMetaTable("Player")
 	-- SetModel vive en Entity, no en Player
 	meta.SkinShareRawSetModel = meta.SkinShareRawSetModel or FindMetaTable("Entity").SetModel
+	local inside -- jugador al que se le está pidiendo el modelo al otro addon
 	local function setModel(self, m)
-		local other = meta.SkinShareOther or meta.SkinShareRawSetModel
 		local s = active(self)
-		if not (s and isstring(m) and (m == s.mdl or isPlayerModel(m))) then return other(self, m) end
-		-- sin prioridad se le pide la skin al otro addon: si fuerza su modelo, gana él
-		local set = CV.priority:GetBool() and meta.SkinShareRawSetModel or other
-		set(self, s.mdl)
-		if self:GetModel():lower() == s.mdl:lower() then look(self, s) end
+		local skin = s and isstring(m) and (m == s.mdl or isPlayerModel(m))
+		if skin and CV.priority:GetBool() then
+			meta.SkinShareRawSetModel(self, s.mdl)
+		else
+			-- sin skin, o sin prioridad (si el otro addon fuerza su modelo, gana él). Enhanced PlayerModel Selector
+			-- guarda la nuestra como la "original" y nos la devuelve: esa segunda vez va directo al juego, si no se
+			-- llaman sin fin y el jugador se queda sin modelo. pcall: con un error suyo quedaría marcado para siempre.
+			local other, was = inside ~= self and meta.SkinShareOther or meta.SkinShareRawSetModel, inside
+			inside = self
+			local ok, err = pcall(other, self, skin and s.mdl or m)
+			inside = was
+			if not ok then ErrorNoHaltWithStack(err) end
+		end
+		if skin and self:GetModel():lower() == s.mdl:lower() then look(self, s) end
 	end
 	-- Enhanced PlayerModel Selector (force) también reemplaza Player.SetModel y lo vuelve a poner cuando
 	-- cambia su convar: nos ponemos encima otra vez y le pasamos a él lo que no es nuestra skin
@@ -461,9 +485,12 @@ local function restore(ent)
 	ent:SetModel(ent.skinshareServerModel)
 	ent.skinshareServerModel = nil
 end
+-- Prop Hunt y similares te vuelven un prop, y ese no se tapa. Por huesos y no con GetModel, que sigue diciendo el
+-- último modelo puesto aquí aunque el server ya lo haya cambiado.
+local function hasBody(ply) return IsValid(ply) and ply:LookupBone("ValveBiped.Bip01_Pelvis") end
 local function setVisual(uid, v, hands)
 	local ply = Player(uid)
-	if visual[uid] then restore(ply) end
+	if visual[uid] and hasBody(ply) then restore(ply) end
 	visual[uid] = v
 	if not IsValid(ply) or ply ~= LocalPlayer() then return end
 	restore(ply:GetHands())
@@ -472,8 +499,11 @@ local function setVisual(uid, v, hands)
 	myHands = h and h.model ~= "" and file.Exists(h.model, "GAME") and h or nil
 end
 local function dress(ply, v)
+	if not hasBody(ply) then return end
 	local cur = ply:GetModel() or ""
-	if cur:lower() ~= v.mdl:lower() then ply.skinshareServerModel = cur end
+	-- si cambiaste de skin siendo un prop, GetModel todavía dice la anterior: esa no es la del server
+	if cur:lower() ~= v.mdl:lower() and cur ~= ply.skinshareWorn then ply.skinshareServerModel = cur end
+	ply.skinshareWorn = v.mdl
 	ply:SetModel(v.mdl)
 	ply:SetSkin(v.skin)
 	for i, n in pairs(nums(v.bg)) do ply:SetBodygroup(i, n) end
@@ -518,7 +548,9 @@ hook.Add("CreateClientsideRagdoll", "skinshare", function(ply, rag)
 end)
 -- También en cada dibujado: al respawnear el server crea otras manos, y tras ponerles el modelo una vez
 -- GetModel devolvía las de la skin mientras se dibujaban las default.
-hook.Add("PreDrawPlayerHands", "skinshare", function(hands)
+-- Se llama desde GAMEMODE y no con hook.Add: la función del gamemode corre después de todos los hooks, y otros
+-- addons (Outfitter) también ponen manos ahí; con hook.Add ganaba uno u otro según el nombre.
+local function dressHands(hands)
 	local h = otherHands and CV.hands:GetBool() and file.Exists(otherHands.model, "GAME") and otherHands or myHands
 	if not h then return restore(hands) end -- el admin quitó el permiso: vuelven las del server
 	local cur = hands:GetModel() or ""
@@ -526,16 +558,20 @@ hook.Add("PreDrawPlayerHands", "skinshare", function(hands)
 	hands:SetModel(h.model)
 	hands:SetSkin(h.matchBodySkin and LocalPlayer():GetSkin() or tonumber(h.skin) or 0)
 	hands:SetBodyGroups(tostring(h.body or "0000000"))
-end)
+end
 
+local latest = {} -- [UserID] = último aviso: si una skin vieja termina de bajar después de la nueva, no la pisa
 net.Receive("skinshare", function()
 	local uid, wsid, mdl, vis = net.ReadUInt(16), net.ReadString(), net.ReadString(), net.ReadBool()
+	local turn = {}
+	latest[uid] = turn
 	if wsid == "none" then return setVisual(uid) end
 	local v = vis and { mdl = mdl, skin = net.ReadUInt(8), bg = net.ReadString() }
 	mount(wsid, function(ok)
 		slog((ok and "ready " or "can't mount ") .. wsid .. " " .. mdl .. " for userid " .. uid .. (vis and " (visual only)" or ""))
 		-- se avisa aunque no se pudo montar: el server no espera 60 s a quien nunca la va a tener
 		net.Start("skinshare_ack") net.WriteUInt(uid, 16) net.WriteString(mdl) net.SendToServer()
+		if latest[uid] ~= turn then return end
 		ok = ok and file.Exists(mdl, "GAME")
 		setVisual(uid, ok and v or nil, ok and pickedHands or nil)
 		-- solo se refresca un modelo que el server YA puso (quedó en ERROR mientras se montaba). Ponerlo antes
@@ -546,6 +582,11 @@ net.Receive("skinshare", function()
 end)
 
 hook.Add("InitPostEntity", "skinshare", function()
+	local old = GAMEMODE.PreDrawPlayerHands
+	function GAMEMODE:PreDrawPlayerHands(hands, ...)
+		if IsValid(hands) then dressHands(hands) end
+		if old then return old(self, hands, ...) end
+	end
 	choose({ wsid = "" })
 	local last = loadData().last -- vuelve a ponerte tu última skin al entrar
 	if last and last.mdl then choose(last) end
